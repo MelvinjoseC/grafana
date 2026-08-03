@@ -1,0 +1,42 @@
+// Log receiver that sends logs to local Loki instance
+loki.write "loki_service" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
+
+// Docker target discovery for container log scraping
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+// Relabel targets to add user-friendly tags like container name
+discovery.relabel "container_logs" {
+  targets = discovery.docker.containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+}
+
+// Scrape container logs and ship them to Loki
+loki.source.docker "syslogs" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.container_logs.output
+  forward_to = [loki.write.loki_service.receiver]
+}
+
+// Scrape system logs from mapped /var/log directory
+local.file_match "syslogs" {
+  path_targets = [
+    { "__address__" = "localhost", "filename" = "/var/log/syslog" },
+    { "__address__" = "localhost", "filename" = "/var/log/messages" },
+  ]
+}
+
+loki.source.file "local_files" {
+  targets    = local.file_match.syslogs.targets
+  forward_to = [loki.write.loki_service.receiver]
+}
