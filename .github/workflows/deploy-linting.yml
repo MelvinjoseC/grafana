@@ -1,0 +1,54 @@
+name: DevOps Deployment Linting
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'deploy/**'
+      - '.github/workflows/deploy-linting.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'deploy/**'
+      - '.github/workflows/deploy-linting.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  lint-scripts:
+    name: Lint Scripts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Run ShellCheck
+        uses: ludeeus/action-shellcheck@master
+        with:
+          scandir: 'deploy/scripts'
+
+  lint-yaml:
+    name: Lint Kubernetes and Docker Compose YAML
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.21'
+
+      - name: Install Kubeconform
+        run: go install github.com/yannh/kubeconform/cmd/kubeconform@v0.6.4
+
+      - name: Validate Kubernetes Manifests
+        run: |
+          kubeconform -summary -verbose deploy/kubernetes/
+
+      - name: Validate Docker Compose Configuration
+        run: |
+          docker compose -f deploy/docker-compose/docker-compose.yml config --quiet
